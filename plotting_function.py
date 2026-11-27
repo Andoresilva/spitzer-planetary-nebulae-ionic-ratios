@@ -1,146 +1,119 @@
-import pandas as pd
+"""
+[Ne III] 15.5 µm / [Ne II] 12.8 µm ratio from a grid of Cloudy
+photoionization models of planetary nebulae.
+
+Figure 1 (N1_N2.png):
+    'partial' abundance models, all densities and luminosities.
+Figure 2 (solar_vs_sulfur_curves.png):
+    'partial', 'S0.2' and 'S5' abundance models, densities 3 and 4.
+
+Visual encoding:
+    color      -> density (n)
+    line style -> luminosity (L)
+    marker     -> abundance set (figure 2 only)
+
+Note: the model data file is not public (see README).
+"""
+
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 
-#  Reading the data from csv file and assigning each header value:
-#The data used Is no available due to copyright from other author that Used to work with me, the data Is about different photoionization models of planetary nebulae simulated fdrom the Cloudy code.
+MODELS_FILE = "Modelos (5).csv"
+
+COLUMNS = [
+    "numero", "abund", "n", "L", "Teff",
+    "co_ArII", "flux_ArII", "co_ArIII", "flux_ArIII",
+    "co_Ar5", "flux_Ar5", "co_Ar5_13", "flux_Ar5_13",
+    "co_ne2", "flux_ne2", "co_ne3", "flux_ne3",
+    "co_ne3_36", "flux_ne3_36", "co_ne5", "flux_ne5",
+    "co_ne5_24", "flux_ne5_24",
+]
+
+# Plot style for each grid parameter
+DENSITY_COLORS = {2: "xkcd:azure", 3: "xkcd:green", 4: "xkcd:orange", 5: "xkcd:red"}
+LUMINOSITY_LINESTYLES = {2: "-.", 3: "-", 4: "--"}
+ABUNDANCE_MARKERS = {"partial": "", "S0.2": "o", "S5": "v"}
 
 
-df_modelos = pd.read_csv("Modelos (5).csv", delimiter=";", header=None, names=["numero", "abund", "n", "L", "Teff", "co_ArII", "flux_ArII", "co_ArIII", "flux_ArIII", "co_Ar5",
-                         "flux_Ar5", "co_Ar5_13", "flux_Ar5_13", "co_ne2", "flux_ne2", "co_ne3", "flux_ne3", "co_ne3_36", "flux__ne3_36", "co_ne5", "flux_ne5", "co_ne5_24", "flux_ne5_24"])
+def load_models(path=MODELS_FILE):
+    """Read the Cloudy model grid (';'-separated, no header)."""
+    return pd.read_csv(path, delimiter=";", header=None, names=COLUMNS)
 
 
-#   Creating the function to plot curves for different parameters, the function already calls the plt.plot, so I just need to call the right parameters and run:
+def plot_curve(ax, df, abundance, density, luminosity,
+               color, linestyle, marker="", verbose=False):
+    """
+    Plot [Ne III]/[Ne II] versus Teff for one (abundance, density, luminosity)
+    combination. Fluxes in the file are log10 values, so the linear ratio is
+    10**flux_ne3 / 10**flux_ne2.
+    """
+    subset = df[(df["abund"] == abundance)
+                & (df["n"] == density)
+                & (df["L"] == luminosity)].sort_values("Teff")
 
-def plot_curve(df_modelos, abundancia, densidade, luminosidade, cor, linha, marker):
+    teff = subset["Teff"].to_numpy()
+    ratio = 10.0 ** subset["flux_ne3"].to_numpy() / 10.0 ** subset["flux_ne2"].to_numpy()
 
-    curva1 = df_modelos[(df_modelos["abund"] == abundancia)
-                        & (df_modelos["n"] == densidade) & (df_modelos["L"] == luminosidade)]
+    if verbose:
+        for i, (t, ne3, ne2) in enumerate(zip(teff, subset["flux_ne3"], subset["flux_ne2"])):
+            print("==> ", i, t, ne3, ne2)
 
-    eixoX = curva1["Teff"]
-    n1 = curva1["flux_ne3"]
-    n2 = curva1["flux_ne2"]
-
-    tt, aa, nn = zip(*sorted(zip(eixoX, n1, n2)))
-
-    razao1b = []
-    npt1b = len(tt)
-
-    for i in range(0, npt1b):
-        razao1b.append(10.**aa[i]/10.**nn[i])
-        print("==> ", i, tt[i], aa[i], nn[i])
-
-    plt.plot(tt, razao1b, marker=marker, linestyle=linha,
-             color=cor)
+    ax.plot(teff, ratio, marker=marker, linestyle=linestyle, color=color)
 
 
-#  Defining the plot parameters for visual representation
-plt.figure(figsize=(15, 12))
-
-abundancia = 'partial'
-densidade = [2, 3, 4, 5]
-den = ['xkcd:azure', 'xkcd:green', 'xkcd:orange', 'xkcd:red']
-#cor = 'xkcd:green'
-luminosidade = [2, 3, 4]
-lin = ['-.', '-', '--']
-marker = ''
-
-# Iterating through the parameters to get the values I want to plot
-for i, L in enumerate(luminosidade):
-    linha = lin[i]
-    for i, D in enumerate(densidade):
-        cor = den[i]
-        plot_curve(df_modelos, abundancia, D, L, cor, linha, marker)
+def format_axes(ax, ylabel, title=""):
+    """Common axis style for both figures."""
+    ax.set_yscale("log")
+    ax.set_xlim(20, 400)
+    ax.set_ylim(0.1, 100)
+    ax.tick_params(direction="in", which="both",
+                   bottom=True, top=True, left=True, right=True,
+                   length=10, labelsize=20)
+    ax.minorticks_on()
+    ax.set_title(title, fontsize=20, fontweight="bold")
+    ax.set_xlabel(r"Temperatura (10 $^3$K)", fontsize=30, fontweight="bold")
+    ax.set_ylabel(ylabel, fontsize=30, fontweight="bold")
 
 
-plt.yscale("log")
-# plt.xscale("log")
-plt.tick_params(direction='in', which='both', bottom='on',
-                top='on', left='on', right='on', length=10)
-plt.xticks(size=20)
-plt.yticks(size=20)
-plt.minorticks_on()
-plt.ylim(0.1, 100)
-plt.xlim(20, 400)
+def figure_partial_abundance(df, output="N1_N2.png"):
+    """Figure 1: 'partial' abundance, all densities and luminosities."""
+    fig, ax = plt.subplots(figsize=(15, 12))
 
-plt.title("", {'fontsize': 20}, fontweight='bold')
-plt.xlabel("Temperatura (10 $^3$K)", {'fontsize': 30}, fontweight='bold')
-plt.ylabel("[NeIII]/[NeII]", {'fontsize': 30}, fontweight='bold')
+    for L, linestyle in LUMINOSITY_LINESTYLES.items():
+        for n, color in DENSITY_COLORS.items():
+            plot_curve(ax, df, "partial", n, L, color, linestyle)
 
-#Plotting the reason between the ionic flux forbidden emission lines [Ne III]/[Ne III]:
-outpu = "./N1_N2.png"
-
-plt.savefig(output, dpi=200, pad_inches=0.2, bbox_inches="tight")
+    format_axes(ax, ylabel="[NeIII]/[NeII]")
+    fig.savefig(output, dpi=200, pad_inches=0.2, bbox_inches="tight")
+    plt.close(fig)
 
 
-## FIGURA 2 ##
-plt.close()
-plt.figure(figsize=(15, 12))
+def figure_abundance_comparison(df, output="solar_vs_sulfur_curves.png",
+                                densities=(3, 4)):
+    """Figure 2: 'partial' vs 'S0.2' vs 'S5' abundances, densities 3 and 4."""
+    fig, ax = plt.subplots(figsize=(15, 12))
 
-abundancia2 = 'partial'
-densidade2 = [3, 4]
-den2 = ['xkcd:green', 'xkcd:orange']
-#cor2 = 'xkcd:green'
-luminosidade2 = [2, 3, 4]
-lin2 = ['-.', '-', '--']
-marker2 = ''
+    for abundance, marker in ABUNDANCE_MARKERS.items():
+        for L, linestyle in LUMINOSITY_LINESTYLES.items():
+            for n in densities:
+                plot_curve(ax, df, abundance, n, L,
+                           DENSITY_COLORS[n], linestyle, marker)
 
-for i, L in enumerate(luminosidade2):
-    linha2 = lin2[i]
-    for i, D in enumerate(densidade2):
-        cor2 = den2[i]
-        plot_curve(df_modelos, abundancia2, D, L, cor2, linha2, marker2)
-
-abundancia2 = 'S0.2'
-densidade2 = [3, 4]
-den2 = ['xkcd:green', 'xkcd:orange']
-#cor = 'xkcd:green'
-luminosidade2 = [2, 3, 4]
-lin2 = ['-.', '-', '--']
-marker2 = 'o'
-
-for i, L in enumerate(luminosidade2):
-    linha2 = lin2[i]
-    for i, D in enumerate(densidade2):
-        cor2 = den2[i]
-        plot_curve(df_modelos, abundancia2, D, L, cor2, linha2, marker2)
-
-abundancia2 = 'S5'
-densidade2 = [3, 4]
-den2 = ['xkcd:green', 'xkcd:orange']
-#cor2 = 'xkcd:green'
-luminosidade2 = [2, 3, 4]
-lin2 = ['-.', '-', '--']
-marker2 = 'v'
-
-for i, L in enumerate(luminosidade2):
-    linha2 = lin2[i]
-    for i, D in enumerate(densidade2):
-        cor2 = den2[i]
-        plot_curve(df_modelos, abundancia2, D, L, cor2, linha2, marker2)
-
-plt.yscale("log")
-# plt.xscale("log")
-plt.tick_params(direction='in', which='both', bottom='on',
-                top='on', left='on', right='on', length=10)
-plt.xticks(size=20)
-plt.yticks(size=20)
-plt.minorticks_on()
-plt.ylim(0.1, 100)
-plt.xlim(20, 400)
-
-plt.title("$f_d & $f_S$", {'fontsize': 20}, fontweight='bold')
-plt.xlabel("Temperatura (10 $^3$K)", {'fontsize': 30}, fontweight='bold')
-plt.ylabel("[NeIII]$_{15.5 \mu m}$/[NeII]$_{12.8 \mu \mathrm{m}}$",
-           {'fontsize': 30}, fontweight='bold')
-
-# Plotting the curves from the solar dust abundance lines and sulfur photoionization lines
-
-output2 = "./solar_vs_sulfur_curves.png"
-
-plt.savefig(output2, dpi=200, pad_inches=0.2, bbox_inches="tight")
-
-plt.close()
+    format_axes(
+        ax,
+        ylabel=r"[NeIII]$_{15.5\,\mu\mathrm{m}}$/[NeII]$_{12.8\,\mu\mathrm{m}}$",
+        title=r"$f_d$ & $f_S$",
+    )
+    fig.savefig(output, dpi=200, pad_inches=0.2, bbox_inches="tight")
+    plt.close(fig)
 
 
+def main():
+    df = load_models()
+    figure_partial_abundance(df)
+    figure_abundance_comparison(df)
 
+
+if __name__ == "__main__":
+    main()
